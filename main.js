@@ -2376,7 +2376,7 @@ async function openRemoteModalPopup(viewName, options = {}) {
         <div class="app-version-box">
           <div><span>프로그램 버전</span><b>VocaQuiz ${window.APP_VERSION || '-'}</b></div>
           <div><span>빌드</span><b>${window.CACHE_BUST || '-'}</b></div>
-          <div><span>QuizApp Common GUI</span><b>${window.QUIZAPP_GUI_VERSION || '-'}</b></div>
+          <div><span>QuizQuiz 계열</span><b>${window.QUIZAPP_GUI_VERSION || '-'}</b></div>
         </div>`);
     }
 
