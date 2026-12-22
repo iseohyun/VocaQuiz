@@ -72,7 +72,14 @@ import {
   scheduleReviewNotification,
   getLastReminderResult
 } from './components/notification-handler.js';
-import { startUpdateChecker } from './components/update-checker.js';
+import { startUpdateChecker, checkForUpdate, applyPendingUpdateIfAny, showToast } from './components/update-checker.js';
+import {
+  listLocalDecks,
+  importDeckFromShareRef,
+  parseShareRef,
+  syncUserByosLibraryFromServer,
+} from './components/byos-deck-store.js';
+import { openDeckStudioModal } from './components/deck-studio-ui.js';
 import { APP_BASE_URL } from './components/app-config.js';
 import { UI_LANGUAGES, applyI18n, setLanguage, t } from './components/i18n.js';
 import { initNotificationInbox, openInboxModal, updateInboxBadge } from './components/notification-inbox.js';
@@ -411,8 +418,28 @@ async function initApp() {
   initSettingNewDot();
   initNotificationInbox({ onStartStudy: startStudyFromInbox });
 
-  // 새 판 감지: 설치한 앱은 스스로 다시 불러오지 않으므로 서버의 판을 확인해 안내한다
-  startUpdateChecker();
+  // 새 판 감지: 유휴 화면이면 자동으로 최신 버전에 맞추고, 퀴즈·모달 중이면 종료 후 반영한다
+  startUpdateChecker({ isIdle: isAppIdle });
+
+  // BYOS 커스텀 문제집 목록 선로드 및 공유 링크(#s/q/, #s/z/, #s/gd/, #s/url/) 자동 수신
+  await listLocalDecks().catch(() => {});
+  const handleShareLocation = async () => {
+    const hash = window.location.hash || '';
+    const queryS = new URLSearchParams(window.location.search).get('s') || '';
+    const candidate = parseShareRef(hash) ? hash : (parseShareRef(queryS) ? queryS : '');
+    if (!candidate) return;
+    try {
+      const imported = await importDeckFromShareRef(candidate);
+      showToast(`공유 문제집 "${imported.meta.title}"을 내 저장소에 받았습니다!`);
+      if (window.location.hash.startsWith('#s/')) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      window.popupDeckStudio?.();
+    } catch (err) {
+      showToast(`공유 문제집 로드 실패: ${err.message || err}`);
+    }
+  };
+  window.addEventListener('hashchange', handleShareLocation);
 
   // 오디오 엔진 초기화
   const audioReady = await initAudioEngine();
@@ -430,6 +457,7 @@ async function initApp() {
       console.log(`[Observer] 로그인 확인: ${user.displayName}`);
       await initUser(user.uid);
       await offerGuestProgressMerge();
+      syncUserByosLibraryFromServer().catch(() => {});
     } else {
       console.log("게스트 임시 세션으로 구동을 시작합니다.");
       await initUser(null);
@@ -451,6 +479,7 @@ async function initApp() {
     updateVisualBadges(userConfig);
     updateReviewCountBadge();
     updateTimerProgressBar(userConfig.learningTime, userConfig.learningTime);
+    await handleShareLocation();
   });
 }
 
@@ -1718,6 +1747,13 @@ function getSessionTicker() {
 /**
  * 세션 타임아웃 또는 강제 이탈 시 메인 선택 화면으로 리셋 복귀
  */
+function isAppIdle() {
+  const headerQuizControl = document.getElementById('header-quiz-control');
+  const inQuiz = Boolean(headerQuizControl && headerQuizControl.style.display !== 'none');
+  const hasOverlay = Boolean(document.querySelector('.modal-overlay, .info-overlay, .hint-overlay'));
+  return !inQuiz && !hasOverlay;
+}
+
 function resetToMainModeSelection() {
   stopAllSessionTimers();
 
@@ -1736,6 +1772,7 @@ function resetToMainModeSelection() {
   }
 
   updateReviewCountBadge();
+  setTimeout(() => applyPendingUpdateIfAny(), 1200);
 }
 
 /**
@@ -2373,11 +2410,31 @@ async function openRemoteModalPopup(viewName, options = {}) {
       overlay.querySelector('.modal-body')?.insertAdjacentHTML('afterbegin', renderSisterAppsHtml());
       hydrateSisterApps(overlay);
       overlay.querySelector('.modal-body')?.insertAdjacentHTML('beforeend', `
-        <div class="app-version-box">
+        <div class="app-version-box is-clickable" id="app-version-check-btn" role="button" tabindex="0" title="눌러서 최신 버전 확인 및 업데이트">
           <div><span>프로그램 버전</span><b>VocaQuiz ${window.APP_VERSION || '-'}</b></div>
           <div><span>빌드</span><b>${window.CACHE_BUST || '-'}</b></div>
           <div><span>QuizQuiz 계열</span><b>${window.QUIZAPP_GUI_VERSION || '-'}</b></div>
+          <div class="app-version-check-hint" id="app-version-check-status">🔄 눌러서 최신 버전 확인</div>
         </div>`);
+      const verBtn = overlay.querySelector('#app-version-check-btn');
+      const statusEl = overlay.querySelector('#app-version-check-status');
+      const runManualCheck = async () => {
+        if (!verBtn || verBtn.dataset.checking === '1') return;
+        verBtn.dataset.checking = '1';
+        if (statusEl) statusEl.textContent = '⏳ 최신 버전 확인 중...';
+        const res = await checkForUpdate({ manual: true });
+        if (statusEl) {
+          if (res.status === 'updated') statusEl.textContent = `🚀 새 버전(${res.deployed}) 적용 중...`;
+          else if (res.status === 'up-to-date') statusEl.textContent = `✅ 이미 최신 버전입니다 (${res.deployed})`;
+          else if (res.status === 'offline') statusEl.textContent = '📡 오프라인 상태입니다';
+          else statusEl.textContent = '⚠️ 확인 실패 · 다시 눌러 시도';
+        }
+        verBtn.dataset.checking = '0';
+      };
+      verBtn?.addEventListener('click', runManualCheck);
+      verBtn?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); runManualCheck(); }
+      });
     }
 
     if (viewName === 'progress') {
@@ -2715,6 +2772,13 @@ window.popupLeaderboard = (domain = 'all', mode = 'speedrun') => {
   openRemoteModalPopup('leaderboard');
 };
 window.popupSetting = () => openRemoteModalPopup('setting');
+window.popupDeckStudio = () => openDeckStudioModal({
+  activeDomain: userConfig.currentDomain,
+  onSelectDeck: (deckDoc) => {
+    showToast(`"${deckDoc.meta.title}" 문제집이 저장되었습니다.`);
+  },
+  onRequestLogin: () => window.popupLogin?.(),
+});
 window.popupProgress = () => openRemoteModalPopup('progress');
 window.popupLogin = () => openRemoteModalPopup('login');
 

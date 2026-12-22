@@ -22,7 +22,7 @@
     try { document.documentElement.dataset.accent = localStorage.getItem("VOCAQUIZ_ACCENT") || "pink"; } catch (e) { /* 무시 */ }
     // 이 앱이 따르는 QuizQuiz 계열 판 (iseohyun.com 의 sh-standard/webapp-common-gui/series/quizquiz). 도움말 맨 아래에 보여 준다
     window.QUIZAPP_GUI_VERSION = "v0.3.0";
-    window.CACHE_BUST = "20261221v1";
+    window.CACHE_BUST = "20261222v1";
 
     const cssLink = document.createElement("link");
     cssLink.rel = "stylesheet";
@@ -35,7 +35,7 @@
     (function registerVersionedImportMap() {
       const componentModules = [
         "adaptive-progress",
-        "app-config", "audio-manager", "auth-handler", "combo-fx", "date-utils", "db-handler", "engine",
+        "app-config", "audio-manager", "auth-handler", "byos-core", "byos-deck-store", "combo-fx", "date-utils", "db-handler", "deck-studio-ui", "engine",
         "firebase-config", "word-data", "word-view", "hint-handler", "i18n", "install-prompt", "keybind-manager", "letter-stage", "new-dot", "notification-handler", "notification-inbox", "season-weather", "sister-apps",
         "store", "ui-modal-handler", "update-checker"
       ];
@@ -87,6 +87,9 @@
       </div>
 
       <div class="user-info-right">
+        <div class="menu-item" onclick="popupDeckStudio()" data-tooltip="내 문제집 · 만들기" title="내 문제집 · 만들기">
+          <span class="material-symbols-outlined">library_add</span>
+        </div>
         <div class="menu-item" onclick="popupLeaderboard()" data-tooltip="리더보드" data-i18n-title="menu.leaderboard">
           <span class="material-symbols-outlined">leaderboard</span>
           <span class="keybind-badge" id="kb-badge-popupLeaderboard">5</span>
